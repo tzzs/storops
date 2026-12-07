@@ -11,11 +11,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
         # 3.9 is the declared floor (a stock macOS `python3` and RHEL 9 both
         # ship it) and is tested so it stays real; 3.13 catches deprecations
         # early. The middle of the range is left to those two to bracket.
+        os: [ubuntu-latest, macos-latest, windows-latest]
         python-version: ["3.9", "3.13"]
+        # ubuntu-latest is now 26.04, for which setup-python has no 3.9 build;
+        # use the pinned 22.04 image for that cell only.
+        exclude:
+          - os: ubuntu-latest
+            python-version: "3.9"
+        include:
+          - os: ubuntu-22.04
+            python-version: "3.9"
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -78,7 +86,7 @@ jobs:
   # It did not: every command in an installed storops failed with "could not
   # locate the rules/ directory" until this was caught.
   test-installed-wheel:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
 
