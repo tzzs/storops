@@ -1,123 +1,65 @@
 # StorOps identification rules
 
 These YAML files are the deterministic knowledge base `src/storops/core/rules.py`
-matches paths against. They exist so the agent never has to *guess* what a
-path is from its name alone (see [`docs/DESIGN.md`](../docs/DESIGN.md) §3.3).
-
-## Files
+matches paths against, so no agent has to guess what a path is from its name.
 
 | File | Covers |
 |---|---|
-| `ai-models.yaml` | AI/ML model weights and inference-tool caches (LM Studio, Ollama, Hugging Face, ComfyUI/Stable Diffusion, PyTorch/CUDA) |
-| `applications.yaml` | Dev tooling (npm, pnpm, pip, uv, conda, Git, VS Code, JetBrains, Visual Studio, Docker, WSL, Gradle, Cargo, Homebrew, the Xcode/CoreSimulator toolchain) and general consumer apps (Steam, Chrome, Edge, Discord, Adobe) |
-| `caches.yaml` | Generic OS/browser/temp caches not owned by one specific application above |
-| `windows.yaml` | Windows system paths StorOps must never classify as safe to touch |
-| `linux.yaml` | Linux system paths StorOps must never classify as safe to touch |
-| `macos.yaml` | macOS system paths StorOps must never classify as safe to touch |
+| `ai-models.yaml` | AI/ML model weights and inference-tool caches |
+| `applications.yaml` | Dev tooling and general consumer applications |
+| `caches.yaml` | Generic OS/browser/temp caches |
+| `windows.yaml`, `linux.yaml`, `macos.yaml` | Per-platform system paths StorOps must never classify as safe to touch |
 
-Extending `ai-models.yaml`/`applications.yaml`/`caches.yaml` with Linux/macOS
-`path_patterns` for the same applications (e.g. LM Studio under
-`%XDG_CACHE_HOME%` or `%CACHES%` instead of only `%LOCALAPPDATA%`) is
-tracked follow-up work, not yet done -- see docs/DESIGN.md §4c.
+`ai-models.yaml` / `applications.yaml` / `caches.yaml` currently carry
+Windows-token patterns only; the per-platform critical-path files cover all
+three platforms. Adding Linux/macOS patterns for the same applications is
+open follow-up work.
 
 ## Rule schema
 
-Each file is a YAML list of **flat** rule entries — deliberately shallow (one
-list field, everything else a scalar) so `src/storops/core/rules.py`'s small,
-purpose-built YAML-subset reader can parse it without pulling in an external
-YAML module:
+Each file is a YAML list of flat rule entries. The authoritative field list,
+allowed values and cross-field invariants live in `src/storops/core/schema.py`,
+and `tests/unit/test_rule_schema.py` checks every rule file against them -- so
+a malformed rule fails CI instead of silently changing what the tool offers.
 
-```yaml
-- id: lmstudio-models                  # stable, unique, kebab-case
-  application: LM Studio               # human-readable owner name
-  category: ai-model-cache             # see "Categories" below
-  path_patterns:                       # shell-style wildcard patterns, matched
-    - "%USERPROFILE%\\.lmstudio\\models\\*"   # against the full normalized
-    - "%USERPROFILE%\\.cache\\lm-studio\\*"   # path (case-insensitive)
-  confidence: 0.95                     # 0.0-1.0, how sure this ID is
-  owner: user                          # user | system | shared
-  purpose: >
-    One or two sentences: what this is and why it exists on disk.
-  deletable: false                     # can StorOps ever offer to delete it?
-  migratable: true                     # can it be relocated?
-  migration_method: app-config         # app-config | junction | manual | none
-  migration_config_hint: >
-    Where/how to repoint the app (setting name, env var, config file).
-  migration_requires_app_closed: true
-  cleanup_risk: high                   # low | medium | high | critical
-  cleanup_consequence: >
-    What the user loses/must redo if this is deleted.
-  notes: >
-    Optional free-text guidance for the agent (edge cases, caveats).
-```
+Required: `id` (unique across all files, kebab-case), `category`,
+`cleanup_risk`, and at least one `path_patterns` entry. Defaults:
+`confidence: 0.5`, `deletable: false`, `migratable: false`, `owner: user`.
 
-Only `id`, `application`, `category`, `path_patterns`, and `cleanup_risk` are
-required; everything else has safe defaults (`confidence: 0.5`,
-`deletable: false`, `migratable: false`, `owner: user`).
+The invariants that matter most when authoring:
 
-### YAML subset supported
+- `deletable: true` requires a non-empty `cleanup_consequence` (the agent must
+  be able to tell the user what they lose) and is never allowed with
+  `cleanup_risk: critical`.
+- `migratable: true` requires an explicit `migration_method` other than
+  `none`, and `app-config` / `manual` also require a `migration_config_hint`
+  (the plan prints it as the exact change the user has to make).
 
-`src/storops/core/rules.py`'s reader is **not** a general-purpose YAML parser
-— it only understands what these rule files actually use:
+## YAML subset
 
-- a top-level block sequence (`- id: ...`) of flat mappings
-- scalar values: quoted strings, bare strings, `true`/`false`, numbers
-- one nested block sequence per item: `path_patterns:` followed by `  - "..."` lines
-- folded block scalars (`field: >` followed by more-indented lines, joined
-  with spaces) for long text like `purpose`/`notes`/`*_consequence`/`*_config_hint`
-- `#` line comments
-
+The reader in `core/rules.py` is purpose-built (no PyYAML dependency) and
+understands only: a top-level block sequence of flat mappings; scalars
+(quoted/bare strings, `true`/`false`, numbers); one nested block sequence per
+item (`path_patterns:` followed by `  - "..."` lines); folded block scalars
+(`field: >` plus more-indented lines, joined with spaces); and `#` comments.
 It does **not** support flow style (`{ }` / `[ ]`), multi-document files,
-anchors/aliases, or literal block scalars (`|`). Keep new rules within this
-subset.
+anchors/aliases, or literal block scalars (`|`).
 
-### Path pattern variables
+## Path patterns
 
-Patterns may use these tokens, expanded from the current environment at match
-time by `expand_pattern_tokens()` in `src/storops/core/rules.py`
-(case-sensitive as written; see docs/DESIGN.md §4c). Only the set matching
-the *current*
-platform actually expands -- a token from another platform's set is left
-literal and simply never matches a real path, which is why `windows.yaml`/
-`linux.yaml`/`macos.yaml` are all loaded unconditionally regardless of which
-platform StorOps is running on.
+Shell-style wildcards (`*`, `?`), matched case-insensitively against the
+normalized absolute path. `%TOKEN%` placeholders expand from the current
+environment; the token set is platform-specific and defined in
+`core/rules.py::_platform_tokens()` -- a token from another platform's set
+never expands, which is why all three platform files are always loaded.
 
-| Platform | Tokens |
-|---|---|
-| Windows | `%USERPROFILE%`, `%LOCALAPPDATA%`, `%APPDATA%`, `%PROGRAMDATA%`, `%PROGRAMFILES%`, `%PROGRAMFILES(X86)%`, `%TEMP%`, `%SYSTEMROOT%` |
-| Linux | `%HOME%`, `%XDG_CACHE_HOME%`, `%XDG_CONFIG_HOME%`, `%XDG_DATA_HOME%`, `%TMPDIR%` |
-| macOS | `%HOME%`, `%CACHES%` (`~/Library/Caches`), `%APP_SUPPORT%` (`~/Library/Application Support`), `%XDG_CACHE_HOME%`, `%TMPDIR%` |
+A pattern ending in `/*` also matches the bare directory itself, not just its
+contents (see `_pattern_matches()` in `core/rules.py`).
 
-Patterns use shell-style wildcards (`*`, `?`, via `fnmatch`), matched
-case-insensitively -- `_pattern_matches()` in `src/storops/core/rules.py`
-also special-cases a trailing `%TOKEN%/sub/*` pattern to match the bare
-`.../sub` directory itself, not just things strictly inside it, since a
-plain `fnmatch` alone would otherwise silently miss the common "the thing
-being scanned is exactly the directory the pattern describes" case (this is
-the same false-negative the original PowerShell `-like` operator had).
+## Matching precedence
 
-### Categories (used for grouping/summaries)
-
-`ai-model-cache`, `ai-model-weights`, `package-manager-cache`, `container-runtime`,
-`vm-disk`, `dev-tool-data`, `ide-cache`, `browser-cache`, `application-data`,
-`application-cache`, `os-temp`, `os-system`, `unknown`.
-
-### Risk levels
-
-`low` (temp files, disposable logs, safe app caches), `medium` (re-downloadable
-caches with a real inconvenience cost — e.g. Hugging Face/npm/pip caches,
-Docker unused layers), `high` (application data, dev environments, large
-model files, WSL VHDX — real, hard-to-replace data or config), `critical`
-(Windows, `Program Files`, unknown system paths, user documents — StorOps
-never offers these for automatic deletion, full stop).
-
-### Matching precedence
-
-`identify_path()` in `src/storops/core/rules.py` evaluates `windows.yaml`,
-`linux.yaml`, `macos.yaml` first (a
-`critical` system match wins outright and short-circuits further matching),
-then `ai-models.yaml`, then `applications.yaml`, then `caches.yaml`. Within a
-file, first matching rule wins; more specific patterns should be listed
-before broader ones. A path matching nothing is reported as `category:
-unknown`, `confidence: 0`, `deletable: false` — StorOps never invents a
-classification for the unknown case.
+`identify_path()` loads `windows.yaml`, `linux.yaml`, `macos.yaml` first, then
+`ai-models.yaml`, `applications.yaml`, `caches.yaml`. Within a file the first
+matching rule wins, so list specific patterns before broad ones. A path that
+matches nothing is reported as `category: unknown`, `cleanup_risk: critical`,
+`deletable: false` -- StorOps never invents a classification.
