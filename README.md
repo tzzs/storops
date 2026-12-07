@@ -176,18 +176,18 @@ tests/               pytest suite (tests/unit, tests/integration)
 
 ## Safety model
 
-Every capability sits in exactly one of three tiers:
+Nothing that deletes, moves, or reconfigures anything runs without `--confirm`
+against an itemized plan file, and nothing in the `CRITICAL` risk tier
+(Windows, `Program Files`, unknown system paths, user documents, etc.) is ever
+offered for automatic deletion. Both are enforced by the CLI, not just
+documented: `cleanup execute` re-checks every path against the rule base and
+refuses critical ones even if a plan file says otherwise, and both `execute`
+commands are dry runs without `--confirm`. The agent-facing behaviour contract
+is [`SKILL.md`](SKILL.md).
 
-| Tier | Capabilities | Confirmation |
-|---|---|---|
-| **Read** | scan, inspect, search, identify, analyze | none — safe to run freely |
-| **Plan** | cleanup-plan, migrate-plan | none — produces a plan, touches nothing |
-| **Write** | migrate-execute, cleanup-execute, junction creation | **required**, always |
-
-Nothing that deletes, moves, renames, or reconfigures anything ever runs
-without an explicit, itemized plan being shown to the user first, and nothing
-in the `CRITICAL` risk tier (Windows, `Program Files`, unknown system paths,
-user documents, etc.) is ever offered for automatic deletion.
+Plan files are written to StorOps' per-user work directory, and the plan
+command prints the exact path to pass to `execute`; migration results are
+written to the same directory as `storops-migrate-result.json`.
 
 ## Quick start (agent-driven)
 
@@ -217,7 +217,7 @@ python -m storops migrate plan C:\Users\me\.lmstudio\models E:\AI\LMStudio\model
 # 7. Write, only after the user approves the plan from step 6 — always verified
 python -m storops migrate execute --plan-file .\storops-migrate-plan.json --confirm
 
-# 8. Read-only: re-check the migration's result at any later time
+# 8. Read-only: record PASS/FAIL for every check after the migration
 python -m storops verify --result-file .\storops-migrate-result.json
 ```
 

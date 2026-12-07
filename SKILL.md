@@ -56,6 +56,11 @@ identify` anything notable, then present a ranked breakdown: what it is, how
 big, risk, and the recommended action (KEEP / DELETE / MOVE / CHECK). Delete
 nothing at this stage.
 
+On macOS, per-directory sizes will not add up to the volume's used space
+(APFS block sharing -- clones and Time Machine local snapshots -- cannot be
+attributed to a single path). Report the ranking and the individual sizes;
+never compute "everything else" by subtracting them from the volume total.
+
 ## Workflow: "clean up disk space" / "delete X"
 
 `storops cleanup plan` (default `--max-risk low`; raise it only if the user
