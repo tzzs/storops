@@ -38,8 +38,8 @@ behaviour contract; the CLI's own output carries the rest.
    closed is refused without `--app-closed`. Ask the user to close the app;
    do not kill it yourself.
 5. **State the consequence before approval.** Every deletable rule carries a
-   `Consequence` ("this will need to be re-downloaded"); the plan prints it.
-   Relay it.
+   `Consequence` ("this will need to be re-downloaded"), and the plan's
+   `--json` output includes it -- relay it.
 6. **Verify every migration.** Run `storops verify --result-file <result
    file>` and report PASS/FAIL per check. If it fails, say so and stop --
    never delete anything to "resolve" a failed verification.
