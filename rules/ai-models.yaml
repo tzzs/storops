@@ -165,5 +165,10 @@
   deletable: false
   migratable: true
   migration_method: manual
+  migration_config_hint: >
+    whisper.cpp has no configurable models directory -- relocate the model
+    files yourself and point the application that loads them at the new
+    location (the whisper.cpp command line takes the model file as an
+    explicit path argument).
   cleanup_risk: medium
   cleanup_consequence: Re-downloaded on next use; usually small-to-mid sized (tens of MB to ~3 GB).

@@ -158,17 +158,16 @@ tests/               pytest 套件(tests/unit、tests/integration)
 
 ## 安全模型
 
-每个能力都严格属于以下三层之一:
+任何删除、移动或重新配置的操作都必须在 `execute` 子命令上显式传入
+`--confirm`，并且只针对用户看过的逐项计划文件执行;`CRITICAL` 风险等级的路径
+(Windows、`Program Files`、未知系统路径、用户文档等)永远不会被作为自动删除的
+对象提供。这些不只是文档约定:`cleanup execute` 会按当前规则库重新核对计划里
+每一条路径,即使计划文件标了 `Approved`,属于 critical 的路径也会被拒绝;两个
+`execute` 命令不带 `--confirm` 时都只做 dry run。面向 agent 的行为契约见
+[`SKILL.md`](SKILL.md)。
 
-| 层级 | 能力 | 是否需要确认 |
-|---|---|---|
-| **只读(Read)** | scan、inspect、search、identify、analyze | 不需要——可自由运行 |
-| **计划(Plan)** | cleanup-plan、migrate-plan | 不需要——只生成计划,不动任何东西 |
-| **写入(Write)** | migrate-execute、cleanup-execute、创建 junction | **必须**确认,没有例外 |
-
-任何删除、移动、重命名或重新配置的操作,在向用户展示明确的、逐项列出的计划
-之前绝不会执行;`CRITICAL` 风险等级的路径(Windows、`Program Files`、未知
-系统路径、用户文档等)永远不会被作为自动删除的对象提供。
+计划文件写入 StorOps 的每用户工作目录,`plan` 命令会打印传给 `execute` 的完整
+路径;迁移结果写入同一目录下的 `storops-migrate-result.json`。
 
 ## 快速开始(agent 驱动)
 
@@ -195,10 +194,10 @@ python -m storops cleanup execute --plan-file .\storops-cleanup-plan.json --conf
 # 6. 仅生成计划:为一个体积大、可迁移的目录构建迁移计划
 python -m storops migrate plan C:\Users\me\.lmstudio\models E:\AI\LMStudio\models
 
-# 7. 写入操作,仅在用户确认第 6 步的计划之后执行——且总会进行验证
+# 7. 写入操作,仅在用户确认第 6 步的计划之后执行,并记录每一项的验证结果
 python -m storops migrate execute --plan-file .\storops-migrate-plan.json --confirm
 
-# 8. 只读:随时回头复查迁移结果
+# 8. 只读:记录每一项验证检查的 PASS/FAIL
 python -m storops verify --result-file .\storops-migrate-result.json
 ```
 
