@@ -93,10 +93,11 @@ class TestDuBackendIntegration:
         entry = backend.path_size(str(root / "sub"))
         assert entry is not None
         assert entry.is_folder is True
-        if backend._du_flavor() == "gnu":
-            assert entry.size_bytes == 1000
-        else:
-            assert entry.size_bytes >= 1000
+        # GNU `du -b` is --apparent-size --block-size=1, and a directory's
+        # apparent size includes its own inode (typically 4096 bytes), so the
+        # GNU total is the subtree's bytes plus inode overhead -- never less
+        # than the payload. BSD reports allocated blocks, also >= the payload.
+        assert entry.size_bytes >= 1000
 
     def test_path_size_does_not_touch_sibling_directories(self, tmp_path):
         # Regression test: path_size() used to shell out to `du` against
@@ -115,8 +116,11 @@ class TestDuBackendIntegration:
         backend = DuBackend()
         entry = backend.path_size(str(target))
         assert entry is not None
-        if backend._du_flavor() == "gnu":
-            assert entry.size_bytes == 5
+        # GNU `du -b` adds the directory's own inode to the apparent size, so
+        # the 5-byte file reads as 5 + inode overhead. The point of the test is
+        # that the 1 MB sibling is not walked: anything near 1_000_000 fails.
+        assert entry.size_bytes >= 5
+        assert entry.size_bytes < 100_000
 
     def test_path_size_returns_none_for_missing_path(self, tmp_path):
         backend = DuBackend()
